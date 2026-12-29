@@ -1,0 +1,233 @@
+{
+  "car": {
+    "input_3d_score": 0.15,
+    "association_score_normal": 0.15,
+    "update_score": 0.15,
+    "init_score_both": 0.15,
+    "init_score_3d_only": 0.15,
+    "bev_nms_iou": 0.04,
+    "bev_cost_weights": [
+      0.5,
+      1.5
+    ],
+    "bev_forward_weight": 0.0,
+    "threshold_3d": 1.1,
+    "max_missing_frames": 17,
+    "export_max_misses": 0,
+    "max_prediction_num": 18,
+    "max_prediction_num_for_new_object": 19,
+    "centerpoint_velocity_noise": 0.1186046376824379,
+    "base_q": [
+      0.30876827239990234,
+      0.039135392755270004,
+      0.0002,
+      0.0026791624259203672
+    ],
+    "base_r": [
+      0.0426628515124321,
+      0.016893507912755013,
+      0.0502314567565918,
+      0.011365768499672413
+    ],
+    "short_window": 7,
+    "training_birth_threshold": 0.2
+  },
+  "pedestrian": {
+    "input_3d_score": 0.16,
+    "association_score_normal": 0.16,
+    "update_score": 0.16,
+    "init_score_both": 0.16,
+    "init_score_3d_only": 0.16,
+    "bev_nms_iou": 0.08,
+    "bev_cost_weights": [
+      1.0,
+      1.0
+    ],
+    "bev_forward_weight": 0.0,
+    "threshold_3d": 2.06,
+    "max_missing_frames": 7,
+    "export_max_misses": 1,
+    "max_prediction_num": 8,
+    "max_prediction_num_for_new_object": 9,
+    "centerpoint_velocity_noise": 0.05,
+    "base_q": [
+      0.09028398245573044,
+      0.04125438258051872,
+      0.0002,
+      0.06982351094484329
+    ],
+    "base_r": [
+      0.017610717564821243,
+      0.013935544528067112,
+      0.019918564707040787,
+      0.19428783655166626
+    ],
+    "short_window": 8,
+    "training_birth_threshold": 0.3
+  },
+  "bicycle": {
+    "input_3d_score": 0.2,
+    "association_score_normal": 0.2,
+    "update_score": 0.2,
+    "init_score_both": 0.2,
+    "init_score_3d_only": 0.2,
+    "bev_nms_iou": 0.08,
+    "bev_cost_weights": [
+      1.0,
+      1.0
+    ],
+    "bev_forward_weight": 0.0,
+    "threshold_3d": 2.0,
+    "max_missing_frames": 13,
+    "export_max_misses": 1,
+    "max_prediction_num": 14,
+    "max_prediction_num_for_new_object": 15,
+    "centerpoint_velocity_noise": 0.0817817971110344,
+    "base_q": [
+      0.1663125455379486,
+      0.04188412427902222,
+      0.0002,
+      0.01871798001229763
+    ],
+    "base_r": [
+      0.02432013861835003,
+      0.01057599950581789,
+      0.022850574925541878,
+      0.06500684469938278
+    ],
+    "short_window": 7,
+    "training_birth_threshold": 0.25
+  },
+  "motorcycle": {
+    "input_3d_score": 0.15,
+    "association_score_normal": 0.15,
+    "update_score": 0.15,
+    "init_score_both": 0.15,
+    "init_score_3d_only": 0.15,
+    "bev_nms_iou": 0.06,
+    "bev_cost_weights": [
+      1.0,
+      1.0
+    ],
+    "bev_forward_weight": 0.0,
+    "threshold_3d": 2.06,
+    "max_missing_frames": 22,
+    "export_max_misses": 1,
+    "max_prediction_num": 23,
+    "max_prediction_num_for_new_object": 24,
+    "centerpoint_velocity_noise": 0.12699811160564423,
+    "base_q": [
+      0.344978392124176,
+      0.054208170622587204,
+      0.0002,
+      0.010324954986572266
+    ],
+    "base_r": [
+      0.027704238891601562,
+      0.010404981672763824,
+      0.025647256523370743,
+      0.04524692893028259
+    ],
+    "short_window": 6,
+    "training_birth_threshold": 0.2
+  },
+  "bus": {
+    "input_3d_score": 0.16,
+    "association_score_normal": 0.16,
+    "update_score": 0.16,
+    "init_score_both": 0.16,
+    "init_score_3d_only": 0.16,
+    "bev_nms_iou": 0.08,
+    "bev_cost_weights": [
+      1.0,
+      1.0
+    ],
+    "bev_forward_weight": 0.0,
+    "threshold_3d": 1.6,
+    "max_missing_frames": 14,
+    "export_max_misses": 1,
+    "max_prediction_num": 15,
+    "max_prediction_num_for_new_object": 16,
+    "centerpoint_velocity_noise": 0.22356963157653809,
+    "base_q": [
+      0.5863613486289978,
+      0.07990483194589615,
+      0.0002,
+      0.0025832010433077812
+    ],
+    "base_r": [
+      0.042988866567611694,
+      0.03606836125254631,
+      0.15438659489154816,
+      0.0014709174865856767
+    ],
+    "short_window": 9,
+    "training_birth_threshold": 0.21
+  },
+  "trailer": {
+    "input_3d_score": 0.17,
+    "association_score_normal": 0.17,
+    "update_score": 0.17,
+    "init_score_both": 0.17,
+    "init_score_3d_only": 0.17,
+    "bev_nms_iou": 0.12,
+    "bev_cost_weights": [
+      1.0,
+      1.0
+    ],
+    "bev_forward_weight": 0.0,
+    "threshold_3d": 1.26,
+    "max_missing_frames": 7,
+    "export_max_misses": 1,
+    "max_prediction_num": 8,
+    "max_prediction_num_for_new_object": 9,
+    "centerpoint_velocity_noise": 0.09112024307250977,
+    "base_q": [
+      0.23379044234752655,
+      0.061531271785497665,
+      0.0002,
+      0.001
+    ],
+    "base_r": [
+      0.07558126002550125,
+      0.045718371868133545,
+      0.2851933240890503,
+      0.022226078435778618
+    ],
+    "short_window": 8,
+    "training_birth_threshold": 0.225
+  },
+  "truck": {
+    "input_3d_score": 0.0,
+    "association_score_normal": 0.0,
+    "update_score": 0.0,
+    "init_score_both": 0.0,
+    "init_score_3d_only": 0.0,
+    "bev_nms_iou": 0.05,
+    "bev_cost_weights": [
+      1.0,
+      1.0
+    ],
+    "bev_forward_weight": 0.0,
+    "threshold_3d": 1.16,
+    "max_missing_frames": 22,
+    "export_max_misses": 1,
+    "max_prediction_num": 23,
+    "max_prediction_num_for_new_object": 24,
+    "centerpoint_velocity_noise": 0.12024016678333282,
+    "base_q": [
+      0.30169832706451416,
+      0.05328476428985596,
+      0.0002,
+      0.0020892745815217495
+    ],
+    "base_r": [
+      0.06180071085691452,
+      0.029538309201598167,
+      0.1733035296201706,
+      0.007242016028612852
+    ],
+    "short_window": 8,
+    "training_birth_threshold": 0.1
+  }
+}
