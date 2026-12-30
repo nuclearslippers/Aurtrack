@@ -6,17 +6,19 @@
 </p>
 
 <p align="center">
-  <a href="#demo-and-results">Demo &amp; results</a> ·
-  <a href="#installation">Installation</a> ·
-  <a href="#data-preparation">Data preparation</a> ·
-  <a href="#inference">Inference</a> ·
-  <a href="#training">Training</a>
+  <a href="#i-demo-and-results">Demo &amp; results</a> ·
+  <a href="#ii-installation">Installation</a> ·
+  <a href="#iii-data-preparation">Data preparation</a> ·
+  <a href="#iv-inference">Inference</a> ·
+  <a href="#v-training">Training</a>
 </p>
 
-AURTrack tracks objects online using precomputed camera and LiDAR detections.
-[Pretrained weights](weights/) are included for KITTI Car and all seven nuScenes tracking classes.
+AURTrack is an efficient, robust framework for online 3D multi-object tracking in autonomous driving scenes.
+It combines camera and LiDAR detections to maintain object identities and estimate motion even when observations are noisy or missing.
 
-## Demo and results
+This repository includes [YOLOv12 2D detections for KITTI Car](assets/kitti_yolov12.tar.gz) and [pretrained tracker weights](weights/) for KITTI Car and all seven nuScenes tracking classes.
+
+## I. Demo and results
 
 ### Case 1: Keeping the same ID after occlusion
 
@@ -56,7 +58,7 @@ Both tables show results from the accepted paper. ↑ indicates higher is better
 | ---: | ---: | ---: |
 | 75.6% | 0.428 m | 158 |
 
-## Installation
+## II. Installation
 
 The examples use Python 3.10 and PyTorch 2.8.
 Tracking runs on CPU. Training uses CUDA when available.
@@ -78,7 +80,7 @@ python -m pip install rerun-sdk==0.31.1
 
 </details>
 
-## Data preparation
+## III. Data preparation
 
 Use precomputed 2D and 3D detections from the same split.
 
@@ -198,7 +200,7 @@ validation and test scenes.
 
 </details>
 
-## Inference
+## IV. Inference
 
 Run the commands from the repository root. Choose the configuration that matches your detections.
 
@@ -239,7 +241,7 @@ python run_nuscenes.py track --cfg configs/nuscenes.yaml --split test
 
 ### Visualization with Rerun
 
-Install [Rerun](#installation) and run the matching example after tracking.
+Install [Rerun](#ii-installation) and run the matching example after tracking.
 The viewer shows 3D boxes and track IDs, with point clouds when the scans are available.
 
 ```bash
@@ -250,14 +252,14 @@ python visualize.py nuscenes --cfg configs/nuscenes.yaml --scene scene-0003
 rerun output/nuscenes.rrd
 ```
 
-## Training
+## V. Training
 
 Before training the tracker, use the dataset annotations and precomputed detections to build training samples locally.
 Follow these three steps using the YAML file throughout.
 
 ### 1. Prepare annotations and detection results
 
-Start with the detections from [Data preparation](#data-preparation). Set the input paths under `prepare` in the dataset YAML.
+Start with the detections from [Data preparation](#iii-data-preparation). Set the input paths under `prepare` in the dataset YAML.
 
 **KITTI** · Download the tracking labels, calibration and OXTS or poses for the training split.
 Place the 3D detections under `prepare.det3d` and the 2D detections under `prepare.det2`.
@@ -307,7 +309,7 @@ The KITTI example saves `output/weights/kitti_virconv_yolo12.pt`.
 For nuScenes, `train` saves a checkpoint and a JSON file of noise parameters for each class in `output/weights/nuscenes/`.
 When moving the weights, copy each checkpoint and its matching JSON file (e.g., `car.pt` and `car.json`) to the same directory.
 
-## Acknowledgments
+## VI. Acknowledgments
 
 We thank the teams behind these projects for sharing their code and detections.
 
