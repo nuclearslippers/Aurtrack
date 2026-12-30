@@ -1,35 +1,35 @@
 from types import SimpleNamespace
-from pathlib import Path
-import json
+
 import numpy as np
 
 from adaptive_qr.config import AdaptiveQRConfig
-from tracker.geometry import convert_bbs_type_initial, register_bbs_initial
-from tracker.fusion import build_fused_detections, match_2d_continuation, state_to_kitti
-from tracker.online import Tracker
 from tracker.filter import load_network
+from tracker.fusion import build_fused_detections, match_2d_continuation, state_to_kitti
+from tracker.geometry import convert_bbs_type_initial, register_bbs_initial
+from tracker.online import Tracker
 from tracker.similarity import ciou_3d, giou_3d
+
 from .association import KittiAssociation
 from .dataset import KittiTrackingDataset
 from .readers import build_2d_reader, build_3d_reader
 
-SETTINGS = json.loads(Path(__file__).with_name("settings.json").read_text())
 TRAIN = (0, 2, 3, 4, 5, 7, 9, 11, 17, 20)
 VAL = (1, 6, 8, 10, 12, 13, 14, 15, 16, 18, 19)
 
 
-def settings(pair, root, det3, det2):
+def settings(config, pair, root, det3d, det2):
     params = SimpleNamespace(
-        **SETTINGS[pair],
+        **config["pairs"][pair],
+        **config["tracker"],
+        credit=SimpleNamespace(**config["credit"]),
         dataset_path=str(root),
-        detections_path=str(det3),
+        detections_path=str(det3d),
         det_2d_path=str(det2),
         tracking_type="Car",
-        max_prediction_num=18,
-        max_prediction_num_for_new_object=8,
     )
     params.detections_2d_path = params.det_2d_path
     cfg = AdaptiveQRConfig(
+        **config["aqr"],
         base_q=tuple(params.base_q),
         base_r=tuple(params.base_r),
         score_3d_transform="identity" if params.detector_3d.startswith("point") else "sigmoid",
@@ -38,8 +38,6 @@ def settings(pair, root, det3, det2):
 
 
 class KittiTracker(Tracker):
-    initial_credit = 0.25
-
     def to_world(self, dets, pose):
         boxes = convert_bbs_type_initial(np.stack([d.box_3d for d in dets]), "Kitti")
         return register_bbs_initial(boxes, pose)
@@ -52,7 +50,8 @@ class KittiTracker(Tracker):
 
     def gate(self, scores, cost):
         return (scores > self.params.association_score_normal) | (
-            (scores > self.params.association_score_ok) & (cost.min(1).values < 0.65)
+            (scores > self.params.association_score_ok)
+            & (cost.min(1).values < self.params.tight_cost_thresh)
         )
 
     def assign(self, cost, dets, boxes):
@@ -68,7 +67,9 @@ class KittiTracker(Tracker):
 
     def continue_2d(self, available, pose):
         states = list(enumerate(self.filter.boxes()))
-        return match_2d_continuation(states, available, self.inverse, self.v2c, self.p2, 0.5)
+        return match_2d_continuation(
+            states, available, self.inverse, self.v2c, self.p2, self.params.continuation_iou
+        )
 
     def report(self, continuation):
         output = []
@@ -78,17 +79,19 @@ class KittiTracker(Tracker):
                     continue
                 threshold = self.params.traj_credit_theta_2d
             else:
-                threshold = 0 if t.last.z_both else self.params.traj_credit_theta_3d
+                threshold = (
+                    self.params.theta_both if t.last.z_both else self.params.traj_credit_theta_3d
+                )
             if t.credit >= threshold:
                 output.append((t.label, box, t.credit))
         return output
 
 
 def track(args):
-    for path in (args.root, args.det3, args.det2):
+    for path in (args.root, args.det3d, args.det2):
         if not path.is_dir():
             raise FileNotFoundError(path)
-    p, cfg = settings(args.pair, args.root, args.det3, args.det2)
+    p, cfg = settings(args.config, args.pair, args.root, args.det3d, args.det2)
     net = load_network(args.weights, cfg)
     seqs = args.sequences or (range(29) if args.pair == "test" else VAL)
     args.output.mkdir(parents=True, exist_ok=True)

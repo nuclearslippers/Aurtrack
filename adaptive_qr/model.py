@@ -10,7 +10,6 @@ import torch.nn as nn
 
 from .config import AdaptiveQRConfig
 
-
 OBSERVATION_INDICES = (0, 1, 6, 8, 9, 10, 11)
 STATE_DIM = 13
 OBSERVATION_INDICES_CV = (0, 1, 4, 6, 7, 8, 9)
@@ -49,12 +48,15 @@ class AdaptiveQRNet(nn.Module):
         super().__init__()
         cfg = cfg or AdaptiveQRConfig()
         self.q_hidden_dim = int(cfg.q_hidden_dim)
-        self.delta_fraction = float(cfg.delta_fraction)
+        self.alpha_q, self.alpha_r = cfg.alpha_q, cfg.alpha_r
+        self.gap_scale = math.log1p(cfg.gap_scale)
         self.scale_mode = str(getattr(cfg, "scale_mode", "additive")).lower()
         self.log_scale_max = float(getattr(cfg, "log_scale_max", math.log(10.0)))
         self.score_3d_transform = str(cfg.score_3d_transform).lower()
-        if not 0.0 < self.delta_fraction < 1.0:
-            raise ValueError("delta_fraction 必须在 (0,1)")
+        if not all(0 < a < 1 for a in (self.alpha_q, self.alpha_r)):
+            raise ValueError("alpha_q and alpha_r must lie in (0, 1)")
+        if len(cfg.innovation_scale) != 7 or min(cfg.innovation_scale) <= 0:
+            raise ValueError("innovation_scale needs seven positive values")
         if self.scale_mode not in ("additive", "log"):
             raise ValueError("scale_mode 必须是 additive 或 log")
         if self.log_scale_max <= 0.0 or not math.isfinite(self.log_scale_max):
@@ -85,7 +87,7 @@ class AdaptiveQRNet(nn.Module):
         self.register_buffer(
             "innovation_scale",
             torch.tensor(
-                [10.0, 10.0, 2.0, 4.0, 2.0, 2.0, math.pi],
+                cfg.innovation_scale,
                 dtype=torch.float32,
             ),
         )
@@ -119,7 +121,7 @@ class AdaptiveQRNet(nn.Module):
             raise ValueError("Q event 必须是 shape=(B,9)")
         output = event.clone()
         output[:, 1:8] = output[:, 1:8] / self.innovation_scale
-        output[:, 8] = output[:, 8] / math.log1p(18.0)
+        output[:, 8] = output[:, 8] / self.gap_scale
         return output
 
     def _normalize_r_features(self, features: torch.Tensor) -> torch.Tensor:
@@ -134,13 +136,13 @@ class AdaptiveQRNet(nn.Module):
         return output
 
     def _strengths(
-        self, base: torch.Tensor, raw_delta: torch.Tensor
+        self, base: torch.Tensor, raw_delta: torch.Tensor, alpha: float
     ) -> tuple[torch.Tensor, torch.Tensor]:
         bounded = torch.tanh(raw_delta)
         if self.scale_mode == "log":
             strengths = base * torch.exp(self.log_scale_max * bounded)
         else:
-            strengths = base + self.delta_fraction * base * bounded
+            strengths = base + alpha * base * bounded
         return strengths, bounded
 
     def q_step(
@@ -149,7 +151,7 @@ class AdaptiveQRNet(nn.Module):
         encoded = self.q_encoder(self._normalize_q_event(event))
         hidden_next = self.q_gru(encoded, hidden)
         strengths, bounded = self._strengths(
-            self.q0 if base_q is None else base_q, self.q_decoder(hidden_next)
+            self.q0 if base_q is None else base_q, self.q_decoder(hidden_next), self.alpha_q
         )
         return strengths, hidden_next, bounded
 
@@ -159,6 +161,7 @@ class AdaptiveQRNet(nn.Module):
         strengths, bounded = self._strengths(
             self.r0 if base_r is None else base_r,
             self.r_network(self._normalize_r_features(features)),
+            self.alpha_r,
         )
         return strengths, bounded
 

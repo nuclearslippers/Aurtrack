@@ -1,44 +1,49 @@
 """Online lifecycle shared by KITTI and nuScenes. Rows follow the live track order."""
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
+
 import torch
+
 from .filter import Filter
 
 
 @dataclass
 class Track:
     label: int
+    credit: float
     age: int = 0
     hits: int = 0
     misses: int = 0
     gap: int = 0
-    credit: float = 0.25
-
     streak: int = 0
     recovery: bool = True
     score: float = 0.0
     last: object = None
     observation: object = None
 
-    def observe(self, det, continued):
+    def observe(self, det, continued, credit):
         self.age += 1
         if det is not None:
             self.hits += 1
             self.misses = 0
             self.last = det
-            delta = 0.18 if det.z_both else 0.12
+            delta = credit.paired if det.z_both else credit.only_3d
         else:
             self.misses += 1
-            delta = -0.01 if continued else -(0.02 + 0.03 * (self.gap + 1))
+            delta = (
+                credit.only_2d
+                if continued
+                else -(credit.miss_base + credit.miss_growth * (self.gap + 1))
+            )
         self.gap = 0 if det or continued else self.gap + 1
-        self.credit = min(1.0, max(0.0, 0.9 * self.credit + delta))
-        if self.gap >= 3 and self.recovery is not None:
+        self.credit = min(1.0, max(0.0, credit.decay * self.credit + delta))
+        if self.recovery is not None and self.gap >= credit.recovery_after:
             self.recovery = True
         if self.recovery:
             self.streak = self.streak + 1 if det else 0
-            if self.streak >= 3:
-                self.credit = max(0.7, self.credit)
+            if self.streak >= credit.recovery_hits:
+                self.credit = max(credit.stable, self.credit)
                 self.recovery = False
 
 
@@ -106,7 +111,7 @@ class Tracker:
                 torch.as_tensor(pose[:3, 3], dtype=torch.float32),
             )
         for row, t in enumerate(self.tracks):
-            t.observe(dets[matched[row]] if row in matched else None, row in continuation)
+            t.observe(dets[matched[row]] if row in matched else None, row in continuation, p.credit)
             if row in matched:
                 t.observation = boxes[matched[row]].numpy()
             if t.misses:
@@ -114,8 +119,8 @@ class Tracker:
         if born:
             f.start(boxes[[i for _, i in born]], [dets[i] for _, i in born])
             for label, i in born:
-                t = Track(label, credit=self.initial_credit, recovery=None if f.cv else True)
-                t.observe(dets[i], False)
+                t = Track(label, credit=p.credit.initial, recovery=None if f.cv else True)
+                t.observe(dets[i], False, p.credit)
                 t.observation = boxes[i].numpy()
                 self.tracks.append(t)
         return self.report(continuation)

@@ -2,3 +2,4 @@ numpy>=1.26,<3
 scipy>=1.14
 torch>=2.6
 opencv-python-headless>=4.10
+PyYAML>=6.0

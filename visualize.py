@@ -1,13 +1,16 @@
 """Record one sequence or scene as a Rerun .rrd, with optional LiDAR context."""
 
 import argparse
-import json
 import hashlib
+import json
 from collections import defaultdict
 from pathlib import Path
+
 import numpy as np
 import rerun as rr
 from scipy.spatial.transform import Rotation
+
+from configuration import load_config
 
 
 def log_frame(index, rows, points):
@@ -33,7 +36,7 @@ def log_frame(index, rows, points):
 
 
 def kitti(args):
-    from kitti.geometry import read_calib, cam_to_velo
+    from kitti.geometry import cam_to_velo, read_calib
 
     seq = args.tracks.stem
     _, v2c = read_calib(args.root / "calib" / f"{seq}.txt")
@@ -100,14 +103,28 @@ def nuscenes(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", choices=("kitti", "nuscenes"))
-    parser.add_argument("--tracks", type=Path, required=True)
-    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--cfg", type=Path)
+    parser.add_argument("--tracks", type=Path)
+    parser.add_argument("--sequence", type=int)
+    parser.add_argument("--root", type=Path)
     parser.add_argument("--scene")
     parser.add_argument("--split", choices=("val", "test"), default="val")
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.dataset == "nuscenes" and not args.scene:
         parser.error("nuScenes requires --scene")
+    if args.cfg:
+        split = load_config(parser, args.dataset, args.cfg)[args.split]
+        args.root = args.root or Path(split["root"])
+        if not args.tracks:
+            args.tracks = Path(split["output"])
+            if args.dataset == "kitti":
+                if args.sequence is None:
+                    parser.error("KITTI requires --sequence or --tracks")
+                args.tracks /= f"{args.sequence:04d}.txt"
+    if not args.tracks or not args.root:
+        parser.error("Provide --cfg or both --root and --tracks")
+    args.output = args.output or args.tracks.with_suffix(".rrd")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     rr.init("AURTrack", strict=True)
     rr.save(str(args.output))

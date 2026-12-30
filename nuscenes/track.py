@@ -1,38 +1,25 @@
 """Scene-level association and nuScenes tracking JSON export."""
 
-import math
 import json
-from pathlib import Path
+import math
 from types import SimpleNamespace
 from zipfile import ZipFile
 
-import torch
 import numpy as np
+import torch
 
 from adaptive_qr.config import AdaptiveQRConfig
 from tracker.filter import load_network
 from tracker.online import Tracker
-from .dataset import NuScenesDataset, load_detections
-from .cascade import cascade_member, load_cascade_scene, load_cascade_scene_json
-from .frame import load_geometry, prepare_tracking_frame
-from .bev import rotated_gdiou_cost
+
 from .association import AssignmentWithRejection, _camera_candidates
-
-SETTINGS = json.loads(Path(__file__).with_name("settings.json").read_text())
-CAMERA = SimpleNamespace(rv_max_distance=5.0, rv_max_yaw=math.pi / 2, rv_min_similarity=1.3)
-
-
-def parameters(category):
-    return SimpleNamespace(
-        **SETTINGS[category],
-        detection_repair_nis_threshold=0.39411097764968867,
-        detection_repair_p_threshold=5.082780361175538,
-    )
+from .bev import rotated_gdiou_cost
+from .cascade import cascade_member, load_cascade_scene, load_cascade_scene_json
+from .dataset import NuScenesDataset, load_detections
+from .frame import load_geometry, prepare_tracking_frame
 
 
 class SceneTracker(Tracker):
-    initial_credit = 0.0
-
     def gate(self, scores, cost):
         return scores > self.params.association_score_normal
 
@@ -60,7 +47,7 @@ class SceneTracker(Tracker):
             threshold_only=threshold,
         )
         history = {t.label: (t.last, t.observation) for t in self.tracks}
-        for i, label in _camera_candidates(dets, self.raw, rows, history, free, CAMERA):
+        for i, label in _camera_candidates(dets, self.raw, rows, history, free, self.params):
             ids[i] = label
         return ids, seed
 
@@ -71,12 +58,20 @@ class SceneTracker(Tracker):
                 t.misses = self.params.max_prediction_num
                 continue
             score = min(1.0, max(0.0, float(t.last.score_3d)))
-            prediction = 0.5 * t.score
+            prediction = self.params.score_decay * t.score
             t.score = prediction if t.misses else 1 - (1 - score) * (1 - prediction)
             if t.misses <= self.params.export_max_misses:
                 box = self.filter.boxes()[row].tolist()
                 velocity = self.filter.x[row, 2:4, 0].tolist()
-                output.append((t.label, box, velocity, t.score * (0.5 + 0.5 * t.credit)))
+                output.append(
+                    (
+                        t.label,
+                        box,
+                        velocity,
+                        t.score
+                        * (1 - self.params.credit_weight + self.params.credit_weight * t.credit),
+                    )
+                )
         return output
 
 
@@ -103,26 +98,35 @@ def track(args):
     scenes = {name: dataset.scene_samples(name) for name in names}
     tokens = {s.token for samples in scenes.values() for s in samples}
     geometry = load_geometry(dataset, tokens)
-    _, dets = load_detections(args.det3, tokens)
+    _, dets = load_detections(args.det3d, tokens)
     results = {s.token: [] for samples in scenes.values() for s in samples}
+    categories = args.config["categories"]
+    aqr = dict(args.config["aqr"])
+    empirical = aqr.pop("priors") == "empirical"
     networks = {}
-    for category, row in SETTINGS.items():
-        cfg = AdaptiveQRConfig.nuscenes(row)
+    for category, row in categories.items():
         prior_file = args.weights / f"{category}.json"
-        if prior_file.is_file():
-            cfg.velocity_noise = json.loads(prior_file.read_text())["velocity_noise"]
+        if prior_file.is_file() and empirical:
+            row = json.loads(prior_file.read_text())
+        cfg = AdaptiveQRConfig.nuscenes(row, aqr)
         networks[category] = load_network(args.weights / f"{category}.pt", cfg), cfg
+    params = {
+        name: SimpleNamespace(
+            **row, **args.config["tracker"], credit=SimpleNamespace(**args.config["credit"])
+        )
+        for name, row in categories.items()
+    }
     for scene, samples in scenes.items():
         keys = {s.token: geometry[s.token][2] for s in samples}
         cascade = read_scene(args.det2, args.split, dataset, scene, keys)
         trackers = {
-            name: SceneTracker(net, cfg, parameters(name)) for name, (net, cfg) in networks.items()
+            name: SceneTracker(net, cfg, params[name]) for name, (net, cfg) in networks.items()
         }
         previous = None
         for sample in samples:
             token = sample.token
             pose, cameras, _ = geometry[token]
-            frame = prepare_tracking_frame(dets[token], pose, cameras, cascade[token])
+            frame = prepare_tracking_frame(dets[token], pose, cameras, cascade[token], args.config)
             dt = 0.5 if previous is None else (sample.timestamp - previous) * 1e-6
             previous = sample.timestamp
             for name, tracker in trackers.items():

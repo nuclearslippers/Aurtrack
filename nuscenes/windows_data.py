@@ -1,18 +1,17 @@
-from dataclasses import dataclass
-from windows import contiguous_slices, deployment_episodes
-from .frame import load_geometry
 from collections import defaultdict
+from dataclasses import dataclass
 
 import numpy as np
 import torch
 from scipy.spatial.transform import Rotation
-from .dataset import GT_CLASSES, TRACKING_CLASSES, load_detections
 
+from windows import contiguous_slices, deployment_episodes
+
+from .dataset import GT_CLASSES, TRACKING_CLASSES, load_detections
+from .frame import load_geometry
 
 CLASSES = tuple(sorted(TRACKING_CLASSES))
 DT = 0.5
-MIN_HITS = 3
-STRIDE = 2
 INIT_SCORE = 0.30
 
 CLASS_RANGE = {
@@ -49,9 +48,6 @@ def load_ground_truth(dataset, geometry):
     return by_frame
 
 
-MIN_LENGTH = 4
-
-
 @dataclass
 class Episode:
     scene: str
@@ -63,19 +59,19 @@ class Episode:
     has_miss: np.ndarray
 
 
-def retain_starts(episode, length):
+def retain_starts(episode, length, stride):
     matching = episode.lengths == length
     starts = episode.starts[matching]
     recovery = episode.starts[matching & episode.has_miss]
     if not len(starts):
         return []
-    # 先保留最早的恢复窗口，再按起点顺序保留相距至少 STRIDE 的窗口。
+    # 先保留最早的恢复窗口，再按起点顺序保留相距至少 stride 的窗口。
     anchor = int(recovery[0] if len(recovery) else starts[0])
     retained = []
-    last = -STRIDE
+    last = -stride
     for start in starts:
         start = int(start)
-        if start - last >= STRIDE and (start == anchor or abs(start - anchor) >= STRIDE):
+        if start - last >= stride and (start == anchor or abs(start - anchor) >= stride):
             retained.append(start)
             last = start
     return retained
@@ -83,13 +79,9 @@ def retain_starts(episode, length):
 
 from scipy.optimize import linear_sum_assignment
 
-LONG_LENGTH = 15
-MAX_MISS_CV = 5
-MATCH_MAX_DIST = 2.0
 
-
-def center_distance_matches(labels, boxes, max_dist=MATCH_MAX_DIST):
-    """按 nuScenes 评估口径的 2D 中心距离 ≤ 2m 一对一配对，零点 GT 仅作监督。"""
+def center_distance_matches(labels, boxes, max_dist):
+    """Pair GT and detections by ground-plane distance, excluding empty GT boxes."""
     eligible = [i for i, (_, _, has_points) in enumerate(labels) if has_points]
     if not eligible or not len(boxes):
         return {}
@@ -101,7 +93,9 @@ def center_distance_matches(labels, boxes, max_dist=MATCH_MAX_DIST):
     return {eligible[r]: int(c) for r, c in zip(rows, cols) if dist[r, c] <= max_dist}
 
 
-def collect_tracks_cv(samples, geometry, gt, detections, cascade, *, frame_builder, tracking_gates):
+def collect_tracks_cv(
+    samples, geometry, gt, detections, cascade, *, frame_builder, tracking_gates, windows
+):
     tracks = defaultdict(list)
     for index, sample in enumerate(samples):
         token = sample.token
@@ -114,7 +108,7 @@ def collect_tracks_cv(samples, geometry, gt, detections, cascade, *, frame_build
             boxes = np.array([det.box_3d for det in rows], dtype=np.float64).reshape(-1, 7)
             if len(boxes):
                 boxes[:, :3] += registration[:3, 3]
-            matches = center_distance_matches(labels, boxes)
+            matches = center_distance_matches(labels, boxes, windows["match_distance"])
             for i, (instance, target, _) in enumerate(labels):
                 if i in matches:
                     j = matches[i]
@@ -137,14 +131,14 @@ def collect_tracks_cv(samples, geometry, gt, detections, cascade, *, frame_build
     return tracks
 
 
-def track_episodes_cv(scene, instance, rows):
+def track_episodes_cv(scene, instance, rows, windows):
     frames, gt, observations, mask, features, velocities, can_start = zip(*rows)
     mask = np.asarray(mask)
     features = np.asarray(features, dtype=np.float32)
     velocities = np.asarray(velocities, dtype=np.float32)
     can_start = np.asarray(can_start, dtype=bool)
     for start, end in contiguous_slices(list(frames)):
-        for ep_start, ep_end in deployment_episodes(mask[start:end], MAX_MISS_CV):
+        for ep_start, ep_end in deployment_episodes(mask[start:end], windows["max_miss"]):
             left, right = start + ep_start, start + ep_end
             hits = mask[left:right]
             starts = np.flatnonzero(hits & can_start[left:right])
@@ -152,7 +146,9 @@ def track_episodes_cv(scene, instance, rows):
             lengths = ends[None, :] - starts[:, None]
             counts = np.r_[0, hits.cumsum()]
             hits_per_window = counts[ends][None, :] - counts[starts][:, None]
-            i, j = np.nonzero((lengths >= MIN_LENGTH) & (hits_per_window >= MIN_HITS))
+            i, j = np.nonzero(
+                (lengths >= windows["min_length"]) & (hits_per_window >= windows["min_hits"])
+            )
             if len(i):
                 data = (
                     torch.tensor(np.asarray(gt[left:right]), dtype=torch.float32),
@@ -172,10 +168,10 @@ def track_episodes_cv(scene, instance, rows):
                 )
 
 
-def select_windows_cv(episodes, length):
-    if length != LONG_LENGTH:
+def select_windows_cv(episodes, length, windows):
+    if length != windows["long_window"]:
         for episode in episodes:
-            starts = retain_starts(episode, length)
+            starts = retain_starts(episode, length, windows["stride"])
             if starts:
                 yield episode, starts
         return
@@ -194,9 +190,9 @@ def select_windows_cv(episodes, length):
         yield episode, [start]
 
 
-def pack_group_cv(episodes, length, gates):
+def pack_group_cv(episodes, length, gates, windows):
     batches, metadata = [], []
-    for episode, starts in select_windows_cv(episodes, length):
+    for episode, starts in select_windows_cv(episodes, length, windows):
         starts_t = torch.tensor(starts, dtype=torch.long)
         frames = starts_t[:, None] + torch.arange(length)
         batches.append(tuple(data[frames] for data in episode.data))
@@ -222,11 +218,11 @@ def pack_group_cv(episodes, length, gates):
         or not (gt[..., 3:6] > 0).all()
         or not (observations[..., 3:6] > 0).all()
         or not hits[:, (0, -1)].all()
-        or not (hits.sum(1) >= MIN_HITS).all()
+        or not (hits.sum(1) >= windows["min_hits"]).all()
         or not (first[:, 0] > birth_gate).all()
         or not (quality[..., 0][hits] > gates["update_score"]).all()
         or quality[~hits].any()
-        or longest_gap > MAX_MISS_CV
+        or longest_gap > windows["max_miss"]
     ):
         raise ValueError(f"{length} 帧窗口张量或门控校验失败")
     misses = (~hits.all(1)).tolist()
@@ -289,7 +285,9 @@ def compute_empirical_cv_priors(groups: dict) -> dict:
     }
 
 
-def collect_split_cv(dataset, names, source, load_cascade, *, frame_builder, tracking_gates):
+def collect_split_cv(
+    dataset, names, source, load_cascade, *, frame_builder, tracking_gates, windows
+):
     scenes = {name: dataset.scene_samples(name) for name in names}
     tokens = {sample.token for samples in scenes.values() for sample in samples}
     print(f"读取 {len(scenes)} 场、{len(tokens)} 帧的检测、标定与 GT", flush=True)
@@ -308,9 +306,10 @@ def collect_split_cv(dataset, names, source, load_cascade, *, frame_builder, tra
             cascade,
             frame_builder=frame_builder,
             tracking_gates=tracking_gates,
+            windows=windows,
         )
         for (name, instance), rows in tracks.items():
-            output[name].extend(track_episodes_cv(scene, instance, rows))
+            output[name].extend(track_episodes_cv(scene, instance, rows, windows))
         if index % 100 == 0 or index == len(scenes):
             print(f"已处理 {index}/{len(scenes)} 场", flush=True)
     return output, len(tokens)

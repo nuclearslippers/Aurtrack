@@ -125,9 +125,11 @@ def prepare_frame(
     return {name: [det for _, det in rows] for name, rows in by_class.items()}
 
 
-def prepare_tracking_frame(detections, registration, cameras, cascade):
-    from .track import SETTINGS
+def prepare_tracking_frame(detections, registration, cameras, cascade, config):
+    categories = config["categories"]
 
-    filtered = [det for det in detections if det.score > SETTINGS[det.name]["input_3d_score"]]
-    nms = {name: row["bev_nms_iou"] for name, row in SETTINGS.items()}
-    return prepare_frame(filtered, registration, cameras, cascade, 0.3, bev_nms=nms)
+    filtered = [det for det in detections if det.score > categories[det.name]["input_3d_score"]]
+    nms = {name: row["bev_nms_iou"] for name, row in categories.items()}
+    return prepare_frame(
+        filtered, registration, cameras, cascade, config["tracker"]["fusion_threshold"], bev_nms=nms
+    )

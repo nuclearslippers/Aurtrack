@@ -1,0 +1,97 @@
+# PointGNN + RRC: parameter settings described in the paper.
+# Run from the repository root. CLI arguments override these paths.
+val:
+  # sequences: [1]
+  root: data/KITTI/training
+  det3d: data/kitti/train/3d/pointgnn_eagermot
+  det2: data/kitti/train/2d/rrc
+  pair: pointgnn_rrc
+  output: output/kitti-pointgnn_rrc
+
+test:
+  root: data/KITTI/testing
+  det3d: data/kitti/test/3d/pointgnn_eagermot
+  det2: data/kitti/test/2d/rrc
+  pair: test
+  output: output/kitti-pointgnn_rrc-test
+
+weights: weights/kitti.pt
+
+prepare:
+  root: data/KITTI/training
+  det3d: data/kitti/train/3d
+  det2: data/kitti/train/2d
+  pairs: [pointgnn_rrc]
+
+cache: cache/kitti/pointgnn_rrc
+
+train:
+  output: output/weights/kitti_pointgnn_rrc.pt
+  epochs: 330
+
+windows:
+  seq_len: 20
+  max_miss: 18
+  match_iou_threshold: 0.1
+
+optimizer:
+  batch_size: 256
+  learning_rate: 0.001
+  weight_decay: 1.0e-05
+  regularization: 0.0001
+  gradient_clip: 5.0
+
+# Noise adaptation. Hidden sizes must match the checkpoint for inference.
+aqr:
+  gap_scale: 18.0
+  innovation_scale: [10.0, 10.0, 2.0, 4.0, 2.0, 2.0, 3.141592653589793]
+  q_hidden_dim: 64
+  mlp_hidden_dim: 64
+  covariance_floor: 1.0e-07
+  init_covariance: 1.0
+  alpha_q: 0.9
+  alpha_r: 0.9
+
+# Association, lifetime and yaw update gates. Angles are in degrees unless marked otherwise.
+tracker:
+  yaw_threshold_deg: 30
+  tight_cost_thresh: 0.65
+  continuation_iou: 0.5
+  max_prediction_num: 18
+  max_prediction_num_for_new_object: 8
+  theta_both: 0.0
+
+# Reporting confidence after each observation or miss.
+credit:
+  initial: 0.25
+  decay: 0.9
+  paired: 0.18
+  only_3d: 0.12
+  only_2d: -0.01
+  miss_base: 0.02
+  miss_growth: 0.03
+  recovery_after: 3
+  recovery_hits: 3
+  stable: 0.7
+
+pairs:
+  pointgnn_rrc: &paper
+    detector_3d: pointgnn_eagermot
+    detector_2d: rrc
+    fusion_iou_threshold: 0.5
+    fusion_similarity: ciou
+    association_score_ok: -1.5
+    association_score_normal: -0.5
+    init_score_both: -0.5
+    init_score_3d_only: 999
+    update_score: -0.5
+    threshold_3d_both: 1.6
+    threshold_3d_only: 1.0
+    detection_repair_nis_threshold: 0.05220177024602889
+    detection_repair_p_threshold: 1.5228090286254885
+    traj_credit_theta_3d: 0.13458774272250007
+    traj_credit_theta_2d: 0.15052526484481848
+    cost_function: giou_3d
+    base_q: [100, 10, 0.1, 10]
+    base_r: [0.5, 0.25, 0.1, 0.1]
+  test: *paper

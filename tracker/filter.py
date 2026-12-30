@@ -1,24 +1,26 @@
 """Batched online AQR filtering. Share F, H and the four Q bases with training."""
 
 import math
+
 import torch
+
 from adaptive_qr.model import (
+    OBSERVATION_INDICES,
+    OBSERVATION_INDICES_CV,
     AdaptiveQRNet,
     SplitCACVRollout,
     SplitCVCVRollout,
-    OBSERVATION_INDICES,
-    OBSERVATION_INDICES_CV,
     wrap_angle,
 )
+
 from .yaw import normalize_yaw_mod_pi, resize_around_nearest_corner
 
 
 def load_network(path, cfg):
     net = AdaptiveQRNet(cfg)
     state = torch.load(path, map_location="cpu", weights_only=True)
-    # KITTI shares relative adjustments across detectors. Priors belong to the detector.
-    if cfg.dt == 0.1:
-        state.update(q0=net.q0, r0=net.r0)
+    # Detector priors and innovation normalization come from the selected configuration.
+    state.update(q0=net.q0, r0=net.r0, innovation_scale=net.innovation_scale)
     net.load_state_dict(state)
     return net.eval()
 
@@ -52,7 +54,9 @@ class Filter:
         if self.cv:
             x[:, 2:4, 0] = x.new_tensor([d.velocity_xy for d in dets])
         self.x = torch.cat([self.x, x])
-        self.P = torch.cat([self.P, self.motion.I.expand(count, -1, -1)])
+        self.P = torch.cat(
+            [self.P, self.motion.init_covariance * self.motion.I.expand(count, -1, -1)]
+        )
         self.event = torch.cat([self.event, self.net.initial_event(count)])
         self.hidden = torch.cat([self.hidden, self.net.initial_hidden(count)])
 
@@ -103,7 +107,7 @@ class Filter:
         p = self.P[rows, self.yaw, self.yaw]
         variance = R[:, 6, 6] if not self.cv else self.net.r0[3]
         reject = (
-            (delta.abs() > math.pi / 6)
+            (delta.abs() > math.radians(self.params.yaw_threshold_deg))
             & (delta.square() / (p + variance) > self.params.detection_repair_nis_threshold)
             & (p / variance <= self.params.detection_repair_p_threshold)
         )
