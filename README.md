@@ -44,8 +44,6 @@ This repository includes [YOLOv12 2D detections for KITTI Car](assets/kitti_yolo
 
 ### Official test results
 
-Both tables show results from the accepted paper. ↑ indicates higher is better and ↓ indicates lower is better.
-
 **KITTI Tracking · Car** &nbsp; | &nbsp; VirConv + YOLOv12
 
 | HOTA ↑ | MOTA ↑ | MOTP ↑ | FN ↓ | FP ↓ | IDSW ↓ | MT ↑ | ML ↓ |
@@ -82,7 +80,7 @@ python -m pip install rerun-sdk==0.31.1
 
 ## III. Data preparation
 
-Use precomputed 2D and 3D detections from the same split.
+Prepare the data listed below for the task you want to run.
 
 **Required data**
 
@@ -113,10 +111,7 @@ tar -xzf assets/kitti_yolov12.tar.gz
 ```
 
 <details>
-<summary><strong>Directory layout and file formats</strong></summary>
-
-The example uses
-sequence `0001` for validation and `0000` for testing. Keep the zero padding.
+<summary><strong>Directory layout</strong></summary>
 
 ```text
 data/
@@ -142,31 +137,19 @@ data/
         └── 2d/yolo12/0000/000000.txt
 ```
 
-Each 3D row uses KITTI camera labels with a score in column 16.
-The 2D readers expect pixel coordinates and confidence in the first five columns:
-`x1 y1 x2 y2 score`. The bundled YOLOv12 files use commas and RRC files use spaces.
-For PointGNN, keep the extra `data/` directory between the sequence and frame numbers.
-
-If you have precomputed poses, place them in `pose/0001/pose.txt` under the KITTI split root
-with one 3×4 matrix per line, in frame order. Otherwise the reader uses OXTS.
-
 </details>
 
 ### nuScenes detections
 
-We thank the following projects for sharing their nuScenes detections. Download both inputs for the same split.
+We thank the following projects for sharing their nuScenes detections.
 
 | Input | Source |
 | --- | --- |
 | LargeKernel3D · 3D | [Fast-Poly](https://github.com/lixiaoyu2000/FastPoly) · [Download folder](https://drive.google.com/drive/folders/1NVYs1CRqulES-Vr6oSoD3YxlkrszKuz8) |
 | Cascade Mask R-CNN X101 · 2D | [EagerMOT](https://github.com/aleksandrkim61/EagerMOT) · [Download folder](https://drive.google.com/drive/folders/1MpAa9YErhAZNEJjIrC4Ky21YfNj2jatM) |
 
-Place the nuScenes metadata in `data/nuScenes/v1.0-trainval/` or `data/nuScenes/v1.0-test/`.
-Save the 3D detections as `data/nuScenes/3d/<split>.json` and the six-camera detections as
-`data/nuScenes/cameras/<split>/<scene-name>.json`. Use `train`, `val`, or `test` for `<split>`.
-
 <details>
-<summary><strong>Directory layout and file formats</strong></summary>
+<summary><strong>Directory layout</strong></summary>
 
 ```text
 data/nuScenes/
@@ -186,17 +169,6 @@ data/nuScenes/
     ├── val/scene-0003.json
     └── test/<scene-name>.json
 ```
-
-Use a 3D detection JSON with global boxes, XY velocities, `detection_name` and `detection_score` in each `results` entry.
-
-Each camera JSON maps sample tokens to camera sample-data tokens, then to string category IDs
-and lists of `[x1, y1, x2, y2, score]`. Include all six views. Use an empty object for a view
-without detections. See [the category mapping and ZIP layout](nuscenes/cascade.py).
-
-For validation and testing, you can pass the original Cascade ZIP directly to `--det2`
-instead of extracting and renaming the scene files. For training, supply detections for
-all training scenes separately, including camera predictions if the archive covers only
-validation and test scenes.
 
 </details>
 
